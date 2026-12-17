@@ -1,0 +1,13 @@
+# venv / python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# crumbtrail run output
+*.json
+!**/package.json
+
+# os / editor
+.DS_Store
+*.swp
