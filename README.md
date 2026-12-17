@@ -97,6 +97,26 @@ that regressed overnight. Drop it in cron and it mails you only what moved:
             python -m crumbtrail --scope optus.scope --active --watch --no-colour
 ```
 
+### Notifications (`--notify-*`)
+
+Push the deltas somewhere so cron runs silently and only pings you when
+something actually moved — nothing is sent on the first run or a no-change run.
+
+- `--notify-ntfy <topic|url>` (or env `CRUMBTRAIL_NTFY`) — POSTs a text summary
+  to `https://ntfy.sh/<topic>`. Install the ntfy app, subscribe to the topic,
+  and deltas push straight to your phone. Zero auth.
+- `--notify-webhook <url>` (or env `CRUMBTRAIL_WEBHOOK`) — POSTs the full delta
+  as JSON to any endpoint (Slack/Discord incoming webhook, n8n, your own bot).
+
+```bash
+17 6 * * *  cd ~/Projects/crumbtrail && . .venv/bin/activate && \
+            CRUMBTRAIL_NTFY=crumbtrail-terry-7f3 \
+            python -m crumbtrail --scope optus.scope --active --watch --no-colour
+```
+
+Send failures are logged to stderr and never abort the scan. (Pick an
+unguessable ntfy topic — anyone who knows it can read your deltas.)
+
 ## What each stage does
 
 - **scope.py** — normalises messy scope entries (strips schemes/paths/ports),
@@ -117,6 +137,7 @@ that regressed overnight. Drop it in cron and it mails you only what moved:
   nits. Zero-score hosts are dropped.
 - **active.py** — `--active` parameter discovery on the top-ranked hosts (above).
 - **monitor.py** — `--watch` snapshot + diff: new / gone / changed since last run.
+- **notify.py** — `--notify-ntfy` / `--notify-webhook` sinks, fired only on deltas.
 
 ## Deserialisation signatures caught
 
@@ -139,8 +160,8 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 
 - ~~`--active` depth flag: light param discovery on top-ranked hosts only~~ ✅ v0.2
 - ~~per-host notes cache so re-runs show what's *new* since last time~~ ✅ v0.3 (`--watch`)
+- ~~notify sinks for `--watch`: push deltas only~~ ✅ v0.4 (ntfy + webhook)
 - pluggable enumeration sources (Wayback, Subfinder import)
-- notify sinks for `--watch`: email / Slack / webhook on deltas only
 
 ---
 Part of the Biscuit family. Read-only reconnaissance only — stay in scope.
