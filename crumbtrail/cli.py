@@ -20,10 +20,19 @@ import sys
 
 from .orchestrator import run
 from .scope import Scope
+from .monitor import (
+    default_state_path,
+    diff_snapshots,
+    load_snapshot,
+    save_snapshot,
+    snapshot_from_result,
+)
 
 _RESET = "\033[0m"
 _DIM = "\033[2m"
 _BOLD = "\033[1m"
+_GREEN = "\033[92m"
+_RED = "\033[91m"
 _CAT_COLOUR = {
     "cors": "\033[95m",
     "deserialisation": "\033[91m",
@@ -83,6 +92,49 @@ def _print_report(result, no_colour: bool) -> None:
             print(f"    {col}{f.category:<15}{c(_RESET)} (+{f.weight:>2}) {f.detail}")
 
 
+def _print_watch_report(d, curr: dict, state_path, no_colour: bool) -> None:
+    def c(code: str) -> str:
+        return "" if no_colour else code
+
+    if d.is_first_run:
+        print(f"\n{c(_BOLD)}crumbtrail watch{c(_RESET)} — baseline captured "
+              f"({len(curr['live_hosts'])} live, {len(curr['hosts'])} scored)")
+        print(f"{c(_DIM)}state -> {state_path}{c(_RESET)}")
+        print("Run again later to see what's moved.")
+        return
+
+    print(f"\n{c(_BOLD)}crumbtrail watch{c(_RESET)} — diff vs {d.prev_timestamp}")
+    print(f"{c(_DIM)}{'=' * 64}{c(_RESET)}")
+    if not d.has_changes:
+        print("No changes since last run.")
+        print(f"{c(_DIM)}state -> {state_path}{c(_RESET)}")
+        return
+
+    if d.new_hosts:
+        print(f"\n{c(_BOLD)}NEW HOSTS ({len(d.new_hosts)}){c(_RESET)}")
+        for h in d.new_hosts:
+            info = curr["hosts"].get(h)
+            if info:
+                print(f"  {c(_GREEN)}+ {h}{c(_RESET)}  score {info['score']}  "
+                      f"[{', '.join(info['rules'])}]")
+            else:
+                print(f"  {c(_GREEN)}+ {h}{c(_RESET)}")
+    if d.gone_hosts:
+        print(f"\n{c(_BOLD)}GONE HOSTS ({len(d.gone_hosts)}){c(_RESET)}")
+        for h in d.gone_hosts:
+            print(f"  {c(_RED)}- {h}{c(_RESET)}")
+    if d.changed:
+        print(f"\n{c(_BOLD)}CHANGED ({len(d.changed)}){c(_RESET)}")
+        for hd in d.changed:
+            print(f"  {c(_BOLD)}~ {hd.host}{c(_RESET)}  "
+                  f"score {hd.score_before} -> {hd.score_after}")
+            for rule, detail in hd.new_findings:
+                print(f"      {c(_GREEN)}+ {rule}{c(_RESET)}: {detail}")
+            for rule in hd.removed_findings:
+                print(f"      {c(_RED)}- {rule}{c(_RESET)} (resolved / gone)")
+    print(f"\n{c(_DIM)}state -> {state_path}{c(_RESET)}")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="crumbtrail", description="recon-to-signal triage for bug bounty")
     p.add_argument("--scope", help="scope file (one entry per line, ! prefix = out of scope)")
@@ -94,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--active", action="store_true", help="run parameter discovery on the top-ranked hosts")
     p.add_argument("--active-top", type=int, default=5, help="how many top hosts to probe when --active (default 5)")
     p.add_argument("--wordlist", help="parameter wordlist file (one name per line) for --active")
+    p.add_argument("--watch", action="store_true", help="diff this run against the last and report only what changed")
+    p.add_argument("--state", help="state file for --watch (default: ~/.crumbtrail/<scope-hash>.json)")
     p.add_argument("--no-colour", action="store_true", help="disable ANSI colour")
     args = p.parse_args(argv)
 
@@ -114,7 +168,14 @@ def main(argv: list[str] | None = None) -> int:
         wordlist=wordlist,
     ))
 
-    _print_report(result, args.no_colour)
+    if args.watch:
+        state_path = args.state or default_state_path(scope)
+        curr = snapshot_from_result(result)
+        diff = diff_snapshots(load_snapshot(state_path), curr)
+        save_snapshot(state_path, curr)
+        _print_watch_report(diff, curr, state_path, args.no_colour)
+    else:
+        _print_report(result, args.no_colour)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:
             json.dump(result.to_dict(), fh, indent=2)

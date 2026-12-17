@@ -9,7 +9,7 @@ and selective, not loud: comfortable on an 8GB box, friendly to a program's
 rate-of-testing expectations.
 
 ```
-scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery on top hosts
+scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--watch] diff vs last run
 ```
 
 ## Why this and not another scanner
@@ -75,6 +75,28 @@ finding instead of a wall of false positives. Supply a bigger list with
 `--wordlist file.txt` (one name per line); the built-in list covers ~100 common
 names.
 
+### Monitoring mode (`--watch`)
+
+```bash
+python -m crumbtrail --scope optus.scope --active --watch
+```
+
+`--watch` snapshots each run to a small JSON state file (keyed by scope, under
+`~/.crumbtrail/` by default, or set `--state path.json`) and, on the next run,
+reports **only the deltas**: new hosts, hosts that vanished, and hosts whose
+findings changed — a new bug class appearing, one getting fixed, or the score
+moving. The first run just captures a baseline.
+
+This is the highest-ROI piece for bounty hunting: it turns a one-shot look into
+standing coverage, so you're first to a freshly deployed subdomain or a config
+that regressed overnight. Drop it in cron and it mails you only what moved:
+
+```bash
+# every morning at 06:17
+17 6 * * *  cd ~/Projects/crumbtrail && . .venv/bin/activate && \
+            python -m crumbtrail --scope optus.scope --active --watch --no-colour
+```
+
 ## What each stage does
 
 - **scope.py** — normalises messy scope entries (strips schemes/paths/ports),
@@ -94,6 +116,7 @@ names.
   CORS-with-credentials (40) and live deserialisation sinks (35) outrank header
   nits. Zero-score hosts are dropped.
 - **active.py** — `--active` parameter discovery on the top-ranked hosts (above).
+- **monitor.py** — `--watch` snapshot + diff: new / gone / changed since last run.
 
 ## Deserialisation signatures caught
 
@@ -115,8 +138,9 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 ## Roadmap crumbs
 
 - ~~`--active` depth flag: light param discovery on top-ranked hosts only~~ ✅ v0.2
+- ~~per-host notes cache so re-runs show what's *new* since last time~~ ✅ v0.3 (`--watch`)
 - pluggable enumeration sources (Wayback, Subfinder import)
-- per-host notes cache so re-runs show what's *new* since last time
+- notify sinks for `--watch`: email / Slack / webhook on deltas only
 
 ---
 Part of the Biscuit family. Read-only reconnaissance only — stay in scope.
