@@ -11,3 +11,9 @@ __pycache__/
 # os / editor
 .DS_Store
 *.swp
+
+# local secrets / scopes / logs (never commit)
+.env
+scopes/
+*.scope
+*.log
