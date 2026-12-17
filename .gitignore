@@ -17,3 +17,9 @@ __pycache__/
 scopes/
 *.scope
 *.log
+
+# local secrets / scopes / logs (never commit)
+.env
+scopes/
+*.scope
+*.log
