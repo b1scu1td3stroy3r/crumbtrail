@@ -9,7 +9,7 @@ and selective, not loud: comfortable on an 8GB box, friendly to a program's
 rate-of-testing expectations.
 
 ```
-scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank
+scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery on top hosts
 ```
 
 ## Why this and not another scanner
@@ -55,6 +55,26 @@ python -m crumbtrail --in "*.example.com,example.com" --out-of-scope "blog.examp
 Flags: `--extra a,b,c` (inject known hosts CT might miss), `--concurrency N`
 (default 20), `--no-colour`, `--out results.json`.
 
+### Active parameter discovery (`--active`)
+
+```bash
+python -m crumbtrail --scope example.scope --active --active-top 5 --out run1.json
+```
+
+After ranking, `--active` probes the top N hosts (default 5) for hidden/reflected
+query parameters and folds what it finds back into the score, re-ranking the
+shortlist. Reflected input is a direct XSS / injection / SSRF candidate; a
+reflected param next to a deserialisation signature is a strong lead.
+
+It stays selective by design — only the hosts that already scored well get the
+extra requests. Technique is distinct-canary batching: each candidate name in a
+batch carries its own unique token in one request, so the tokens that come back
+identify exactly which names reflect. A junk control param per batch catches
+apps that echo the whole query string, so "echoes everything" is reported as one
+finding instead of a wall of false positives. Supply a bigger list with
+`--wordlist file.txt` (one name per line); the built-in list covers ~100 common
+names.
+
 ## What each stage does
 
 - **scope.py** — normalises messy scope entries (strips schemes/paths/ports),
@@ -73,6 +93,7 @@ Flags: `--extra a,b,c` (inject known hosts CT might miss), `--concurrency N`
 - **scoring.py** — your bug classes as weighted rules in one place. Reflective
   CORS-with-credentials (40) and live deserialisation sinks (35) outrank header
   nits. Zero-score hosts are dropped.
+- **active.py** — `--active` parameter discovery on the top-ranked hosts (above).
 
 ## Deserialisation signatures caught
 
@@ -93,7 +114,7 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 
 ## Roadmap crumbs
 
-- `--active` depth flag: light param discovery on top-ranked hosts only
+- ~~`--active` depth flag: light param discovery on top-ranked hosts only~~ ✅ v0.2
 - pluggable enumeration sources (Wayback, Subfinder import)
 - per-host notes cache so re-runs show what's *new* since last time
 
