@@ -29,6 +29,7 @@ class ScoredHost:
     host: str
     score: int
     findings: list[Finding] = field(default_factory=list)
+    deser_blobs: list[str] = field(default_factory=list)  # carried for --crumble handoff
 
     @property
     def top_reason(self) -> str:
@@ -113,7 +114,8 @@ def score_host(t: HostTriage) -> ScoredHost:
         if leaks:
             findings.append(Finding("hdr_version_leak", W["hdr_version_leak"], "version/tech leak — " + "; ".join(leaks), "headers"))
 
-    return ScoredHost(host=t.host, score=sum(f.weight for f in findings), findings=findings)
+    return ScoredHost(host=t.host, score=sum(f.weight for f in findings),
+                      findings=findings, deser_blobs=list(t.deser_blobs))
 
 
 def rank(scored: list[ScoredHost]) -> list[ScoredHost]:

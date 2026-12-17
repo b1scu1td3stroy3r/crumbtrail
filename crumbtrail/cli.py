@@ -148,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--active", action="store_true", help="run parameter discovery on the top-ranked hosts")
     p.add_argument("--active-top", type=int, default=5, help="how many top hosts to probe when --active (default 5)")
     p.add_argument("--wordlist", help="parameter wordlist file (one name per line) for --active")
+    p.add_argument("--crumble", action="store_true", help="hand captured serialised blobs to crumble and fold its verdict into the score")
     p.add_argument("--watch", action="store_true", help="diff this run against the last and report only what changed")
     p.add_argument("--state", help="state file for --watch (default: ~/.crumbtrail/<scope-hash>.json)")
     p.add_argument("--notify-ntfy", dest="notify_ntfy", help="ntfy topic or full URL to push deltas (env: CRUMBTRAIL_NTFY)")
@@ -170,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         active=args.active,
         active_top=args.active_top,
         wordlist=wordlist,
+        use_crumble=args.crumble,
     ))
 
     if args.watch:

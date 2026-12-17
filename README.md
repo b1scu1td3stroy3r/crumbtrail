@@ -9,7 +9,7 @@ and selective, not loud: comfortable on an 8GB box, friendly to a program's
 rate-of-testing expectations.
 
 ```
-scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--watch] diff vs last run
+scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--crumble] blob triage  ->  [--watch] diff vs last run
 ```
 
 ## Why this and not another scanner
@@ -75,6 +75,23 @@ finding instead of a wall of false positives. Supply a bigger list with
 `--wordlist file.txt` (one name per line); the built-in list covers ~100 common
 names.
 
+### Deserialisation handoff (`--crumble`)
+
+```bash
+python -m crumbtrail --scope example.scope --crumble
+```
+
+When triage spots a serialised blob (ViewState, `rO0AB` Java, PHP `O:`, pickle,
+node-serialize) it captures the actual token and, with `--crumble`, hands it to
+[crumble](https://github.com/b1scu1td3stroy3r/crumble) — which identifies the
+format, decodes it, and returns a severity verdict that's folded back into the
+host's score and re-ranked. So a host doesn't just score for *having* a sink; it
+scores for how exploitable that sink's blob actually looks.
+
+crumble is an optional import: if it sits beside crumbtrail in the same parent
+dir (the usual `~/Projects/crumbtrail` + `~/Projects/crumble` layout) it's picked
+up automatically; otherwise `--crumble` warns and the rest of the run proceeds.
+
 ### Monitoring mode (`--watch`)
 
 ```bash
@@ -138,6 +155,7 @@ unguessable ntfy topic — anyone who knows it can read your deltas.)
 - **active.py** — `--active` parameter discovery on the top-ranked hosts (above).
 - **monitor.py** — `--watch` snapshot + diff: new / gone / changed since last run.
 - **notify.py** — `--notify-ntfy` / `--notify-webhook` sinks, fired only on deltas.
+- **bridge.py** — `--crumble` handoff: captured blobs → crumble verdict → score.
 
 ## Deserialisation signatures caught
 
@@ -161,6 +179,7 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 - ~~`--active` depth flag: light param discovery on top-ranked hosts only~~ ✅ v0.2
 - ~~per-host notes cache so re-runs show what's *new* since last time~~ ✅ v0.3 (`--watch`)
 - ~~notify sinks for `--watch`: push deltas only~~ ✅ v0.4 (ntfy + webhook)
+- ~~hand deserialisation blobs to crumble for triage~~ ✅ v0.5 (`--crumble`)
 - pluggable enumeration sources (Wayback, Subfinder import)
 
 ---

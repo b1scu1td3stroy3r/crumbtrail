@@ -62,6 +62,7 @@ class HostTriage:
     cors_allows_credentials: bool = False
     deser_hits: list[str] = field(default_factory=list)
     deser_locations: list[str] = field(default_factory=list)
+    deser_blobs: list[str] = field(default_factory=list)  # captured blob text, for --crumble handoff
     tls: TLSInfo = field(default_factory=TLSInfo)
     error: str | None = None
 
@@ -113,11 +114,36 @@ def _scan_deser(t: HostTriage, body: str, resp: aiohttp.ClientResponse) -> None:
 
     for name, rx in _DESER_SIGNATURES.items():
         for loc, hay in haystacks.items():
-            if rx.search(hay):
+            m = rx.search(hay)
+            if m:
                 if name not in t.deser_hits:
                     t.deser_hits.append(name)
                 t.deser_locations.append(f"{name}@{loc}")
+                blob = _extract_blob(name, hay, m.start())
+                if blob and blob not in t.deser_blobs and len(t.deser_blobs) < 6:
+                    t.deser_blobs.append(blob)
                 break
+
+
+# base64 / url-safe run, plus PHP/serialize chars for the text grammars
+_BLOB_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-%")
+_WIDE_FORMATS = {"php_object", "node_serialize"}
+
+
+def _extract_blob(name: str, hay: str, idx: int) -> str:
+    """Pull the serialised token around a signature match, to hand to crumble."""
+    if name in _WIDE_FORMATS:
+        # grammar-delimited / free-form: grab a generous window from the match
+        return hay[idx:idx + 8192]
+    # base64/hex-ish token: expand over the blob charset around the match
+    i = idx
+    while i > 0 and hay[i - 1] in _BLOB_CHARS:
+        i -= 1
+    j = idx
+    while j < len(hay) and hay[j] in _BLOB_CHARS:
+        j += 1
+    token = hay[i:j]
+    return token[:8192] if len(token) >= 16 else ""
 
 
 # ---------------------------------------------------------------------------
