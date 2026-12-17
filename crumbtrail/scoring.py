@@ -52,6 +52,8 @@ W = {
     "hdr_no_csp": 5,
     "hdr_no_xfo": 4,
     "hdr_version_leak": 6,
+    "param_reflected": 18,       # input echoed back — XSS / injection candidate
+    "param_echo": 8,             # app echoes arbitrary query input
 }
 
 _SECURITY_HEADERS = {
@@ -117,3 +119,25 @@ def score_host(t: HostTriage) -> ScoredHost:
 def rank(scored: list[ScoredHost]) -> list[ScoredHost]:
     """Highest signal first; drop zero-score hosts — they're not worth a line."""
     return sorted((s for s in scored if s.score > 0), key=lambda s: s.score, reverse=True)
+
+
+def add_param_findings(scored: ScoredHost, pf) -> None:
+    """Fold active parameter-discovery results into a host's findings + score.
+
+    `pf` is an active.ParamFindings. Mutates `scored` in place; call rank()
+    (or re-sort) afterwards so the new weight re-orders the shortlist.
+    """
+    if pf.reflected:
+        shown = ", ".join(pf.reflected[:12]) + ("…" if len(pf.reflected) > 12 else "")
+        scored.findings.append(Finding(
+            "param_reflected", W["param_reflected"],
+            f"reflects input via params ({shown}) — XSS/injection candidates",
+            "parameter",
+        ))
+    elif pf.echoes_arbitrary:
+        scored.findings.append(Finding(
+            "param_echo", W["param_echo"],
+            "echoes arbitrary query input — probe for reflected XSS / open redirect / SSRF",
+            "parameter",
+        ))
+    scored.score = sum(f.weight for f in scored.findings)

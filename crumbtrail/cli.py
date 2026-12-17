@@ -29,6 +29,7 @@ _CAT_COLOUR = {
     "deserialisation": "\033[91m",
     "transport": "\033[93m",
     "headers": "\033[96m",
+    "parameter": "\033[92m",
 }
 
 
@@ -90,13 +91,28 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--extra", help="comma-separated known hosts to add to candidates")
     p.add_argument("--out", help="write full results as JSON to this path")
     p.add_argument("--concurrency", type=int, default=20, help="triage concurrency (default 20, friendly to 8GB)")
+    p.add_argument("--active", action="store_true", help="run parameter discovery on the top-ranked hosts")
+    p.add_argument("--active-top", type=int, default=5, help="how many top hosts to probe when --active (default 5)")
+    p.add_argument("--wordlist", help="parameter wordlist file (one name per line) for --active")
     p.add_argument("--no-colour", action="store_true", help="disable ANSI colour")
     args = p.parse_args(argv)
 
     scope = _build_scope(args)
     extra = [x.strip() for x in args.extra.split(",")] if args.extra else None
 
-    result = asyncio.run(run(scope, concurrency=args.concurrency, extra_hosts=extra))
+    wordlist = None
+    if args.wordlist:
+        with open(args.wordlist, "r", encoding="utf-8") as fh:
+            wordlist = [ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")]
+
+    result = asyncio.run(run(
+        scope,
+        concurrency=args.concurrency,
+        extra_hosts=extra,
+        active=args.active,
+        active_top=args.active_top,
+        wordlist=wordlist,
+    ))
 
     _print_report(result, args.no_colour)
     if args.out:

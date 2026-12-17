@@ -7,10 +7,11 @@ Author's hunting focus: offensive AppSec (insecure deserialisation, web transpor
 security, header inspection). Built to run light — selective, not loud.
 """
 
-__version__ = "0.1.0"
-__all__ = ["Scope", "enumerate_scope", "triage_host", "score_host"]
+__version__ = "0.2.0"
+__all__ = ["Scope", "enumerate_scope", "triage_host", "score_host", "discover_params"]
 
 from .scope import Scope
 from .enumerate import enumerate_scope
 from .triage import triage_host
 from .scoring import score_host
+from .active import discover_params
