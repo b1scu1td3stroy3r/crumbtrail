@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 
 from .orchestrator import run
@@ -27,6 +28,7 @@ from .monitor import (
     save_snapshot,
     snapshot_from_result,
 )
+from .notify import send_notifications
 
 _RESET = "\033[0m"
 _DIM = "\033[2m"
@@ -148,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--wordlist", help="parameter wordlist file (one name per line) for --active")
     p.add_argument("--watch", action="store_true", help="diff this run against the last and report only what changed")
     p.add_argument("--state", help="state file for --watch (default: ~/.crumbtrail/<scope-hash>.json)")
+    p.add_argument("--notify-ntfy", dest="notify_ntfy", help="ntfy topic or full URL to push deltas (env: CRUMBTRAIL_NTFY)")
+    p.add_argument("--notify-webhook", dest="notify_webhook", help="webhook URL to POST deltas as JSON (env: CRUMBTRAIL_WEBHOOK)")
     p.add_argument("--no-colour", action="store_true", help="disable ANSI colour")
     args = p.parse_args(argv)
 
@@ -174,6 +178,13 @@ def main(argv: list[str] | None = None) -> int:
         diff = diff_snapshots(load_snapshot(state_path), curr)
         save_snapshot(state_path, curr)
         _print_watch_report(diff, curr, state_path, args.no_colour)
+
+        ntfy = args.notify_ntfy or os.environ.get("CRUMBTRAIL_NTFY")
+        webhook = args.notify_webhook or os.environ.get("CRUMBTRAIL_WEBHOOK")
+        if ntfy or webhook:
+            sent = asyncio.run(send_notifications(diff, curr, ntfy=ntfy, webhook=webhook))
+            if sent:
+                print(f"{'' if args.no_colour else _DIM}notified: {', '.join(sent)}{'' if args.no_colour else _RESET}")
     else:
         _print_report(result, args.no_colour)
     if args.out:
