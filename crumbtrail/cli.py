@@ -1,0 +1,110 @@
+"""crumbtrail CLI.
+
+    python -m crumbtrail --scope scope.txt --out results.json
+    python -m crumbtrail --in "*.example.com,example.com" --out-of-scope "legal.example.com"
+
+A scope file is plain text, one entry per line. Lines starting with '!' are
+out-of-scope. Blank lines and '#' comments are ignored.
+
+    *.example.com
+    api.example.com
+    !blog.example.com      # handled by someone else — don't touch
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+
+from .orchestrator import run
+from .scope import Scope
+
+_RESET = "\033[0m"
+_DIM = "\033[2m"
+_BOLD = "\033[1m"
+_CAT_COLOUR = {
+    "cors": "\033[95m",
+    "deserialisation": "\033[91m",
+    "transport": "\033[93m",
+    "headers": "\033[96m",
+}
+
+
+def _parse_scope_file(path: str) -> tuple[list[str], list[str]]:
+    in_scope, out_scope = [], []
+    with open(path, "r", encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            if line.startswith("!"):
+                out_scope.append(line[1:].strip())
+            else:
+                in_scope.append(line)
+    return in_scope, out_scope
+
+
+def _build_scope(args: argparse.Namespace) -> Scope:
+    in_scope: list[str] = []
+    out_scope: list[str] = []
+    if args.scope:
+        i, o = _parse_scope_file(args.scope)
+        in_scope += i
+        out_scope += o
+    if args.in_scope:
+        in_scope += [x.strip() for x in args.in_scope.split(",") if x.strip()]
+    if args.out_of_scope:
+        out_scope += [x.strip() for x in args.out_of_scope.split(",") if x.strip()]
+    if not in_scope:
+        sys.exit("error: no in-scope entries. Use --scope FILE or --in a,b,c")
+    return Scope.from_lists(in_scope, out_scope)
+
+
+def _print_report(result, no_colour: bool) -> None:
+    def c(code: str) -> str:
+        return "" if no_colour else code
+
+    print(f"\n{c(_BOLD)}crumbtrail{c(_RESET)} — {len(result.live_hosts)} live host(s) "
+          f"from apex: {', '.join(result.scope_apexes)}")
+    print(f"{c(_DIM)}{'=' * 64}{c(_RESET)}")
+
+    if not result.ranked:
+        print("No scored signal. Either the scope is tidy or nothing resolved/answered.")
+        return
+
+    for i, s in enumerate(result.ranked, 1):
+        print(f"\n{c(_BOLD)}[{i}] {s.host}{c(_RESET)}  "
+              f"{c(_DIM)}score {s.score}{c(_RESET)}")
+        for f in sorted(s.findings, key=lambda x: x.weight, reverse=True):
+            col = c(_CAT_COLOUR.get(f.category, ""))
+            print(f"    {col}{f.category:<15}{c(_RESET)} (+{f.weight:>2}) {f.detail}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="crumbtrail", description="recon-to-signal triage for bug bounty")
+    p.add_argument("--scope", help="scope file (one entry per line, ! prefix = out of scope)")
+    p.add_argument("--in", dest="in_scope", help="comma-separated in-scope patterns")
+    p.add_argument("--out-of-scope", dest="out_of_scope", help="comma-separated out-of-scope patterns")
+    p.add_argument("--extra", help="comma-separated known hosts to add to candidates")
+    p.add_argument("--out", help="write full results as JSON to this path")
+    p.add_argument("--concurrency", type=int, default=20, help="triage concurrency (default 20, friendly to 8GB)")
+    p.add_argument("--no-colour", action="store_true", help="disable ANSI colour")
+    args = p.parse_args(argv)
+
+    scope = _build_scope(args)
+    extra = [x.strip() for x in args.extra.split(",")] if args.extra else None
+
+    result = asyncio.run(run(scope, concurrency=args.concurrency, extra_hosts=extra))
+
+    _print_report(result, args.no_colour)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(result.to_dict(), fh, indent=2)
+        print(f"\n{'' if args.no_colour else _DIM}full results -> {args.out}{'' if args.no_colour else _RESET}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
