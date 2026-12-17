@@ -9,6 +9,7 @@ stay well inside a program's rate-of-testing expectations.
 from __future__ import annotations
 
 import asyncio
+import sys
 from dataclasses import asdict, dataclass, field
 
 import aiohttp
@@ -16,8 +17,10 @@ import aiohttp
 from .active import discover_params
 from .enumerate import LiveHost, enumerate_scope
 from .scope import Scope
-from .scoring import ScoredHost, add_param_findings, rank, score_host
+from .scoring import Finding, ScoredHost, add_param_findings, rank, score_host
 from .triage import triage_host
+
+_CRUMBLE_WEIGHT = {"critical": 30, "high": 20, "medium": 10, "low": 3, "none": 0}
 
 
 @dataclass
@@ -76,6 +79,31 @@ async def _active_pass(
     return sorted(ranked, key=lambda s: s.score, reverse=True)
 
 
+def _crumble_pass(ranked: list[ScoredHost]) -> list[ScoredHost]:
+    """Hand each host's captured serialised blobs to crumble; fold in the verdict."""
+    from .bridge import assess_blob, crumble_available
+    if not crumble_available():
+        print("[crumble] not importable — skipping blob handoff "
+              "(put crumble beside crumbtrail in the same parent dir, or pip install it)",
+              file=sys.stderr)
+        return ranked
+    for s in ranked:
+        worst = None
+        for blob in s.deser_blobs:
+            res = assess_blob(blob)
+            if res and (worst is None or _CRUMBLE_WEIGHT[res["severity"]] > _CRUMBLE_WEIGHT[worst["severity"]]):
+                worst = res
+        if worst:
+            w = _CRUMBLE_WEIGHT[worst["severity"]]
+            s.findings.append(Finding(
+                "crumble", w,
+                f"crumble [{worst['severity']}] {worst['format']}: {worst['headline']}",
+                "deserialisation",
+            ))
+            s.score += w
+    return sorted(ranked, key=lambda s: s.score, reverse=True)
+
+
 async def run(
     scope: Scope,
     *,
@@ -85,6 +113,7 @@ async def run(
     active: bool = False,
     active_top: int = 5,
     wordlist: list[str] | None = None,
+    use_crumble: bool = False,
 ) -> RunResult:
     live = await enumerate_scope(
         scope, resolve_concurrency=resolve_concurrency, extra_hosts=extra_hosts
@@ -93,6 +122,8 @@ async def run(
     ranked = rank(scored)
     if active:
         ranked = await _active_pass(ranked, active_top, wordlist, concurrency)
+    if use_crumble:
+        ranked = _crumble_pass(ranked)
     return RunResult(
         scope_apexes=scope.apex_domains(),
         live_hosts=[h.host for h in live],
