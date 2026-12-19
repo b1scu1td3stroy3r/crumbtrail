@@ -30,6 +30,7 @@ class ScoredHost:
     score: int
     findings: list[Finding] = field(default_factory=list)
     deser_blobs: list[str] = field(default_factory=list)  # carried for --crumble handoff
+    params: list[str] = field(default_factory=list)       # discovered param names, for gingernut handoff
 
     @property
     def top_reason(self) -> str:
@@ -129,6 +130,10 @@ def add_param_findings(scored: ScoredHost, pf) -> None:
     `pf` is an active.ParamFindings. Mutates `scored` in place; call rank()
     (or re-sort) afterwards so the new weight re-orders the shortlist.
     """
+    # Keep the discovered names on the host so a gingernut plan can turn the
+    # object-reference-bearing ones into cross-user replay candidates.
+    if pf.reflected:
+        scored.params = sorted(set(scored.params) | set(pf.reflected))
     if pf.reflected:
         shown = ", ".join(pf.reflected[:12]) + ("…" if len(pf.reflected) > 12 else "")
         scored.findings.append(Finding(

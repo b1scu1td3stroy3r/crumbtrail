@@ -149,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--active-top", type=int, default=5, help="how many top hosts to probe when --active (default 5)")
     p.add_argument("--wordlist", help="parameter wordlist file (one name per line) for --active")
     p.add_argument("--crumble", action="store_true", help="hand captured serialised blobs to crumble and fold its verdict into the score")
+    p.add_argument("--gingernut-plan", dest="gingernut_plan", metavar="DIR",
+                   help="write a gingernut authorisation-test plan (requests.json + profiles.json) for the authz-interesting hosts to DIR")
     p.add_argument("--watch", action="store_true", help="diff this run against the last and report only what changed")
     p.add_argument("--state", help="state file for --watch (default: ~/.crumbtrail/<scope-hash>.json)")
     p.add_argument("--notify-ntfy", dest="notify_ntfy", help="ntfy topic or full URL to push deltas (env: CRUMBTRAIL_NTFY)")
@@ -193,6 +195,23 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.out, "w", encoding="utf-8") as fh:
             json.dump(result.to_dict(), fh, indent=2)
         print(f"\n{'' if args.no_colour else _DIM}full results -> {args.out}{'' if args.no_colour else _RESET}")
+
+    if args.gingernut_plan:
+        from .gingernut_plan import write_plan
+        summary = write_plan(result, args.gingernut_plan)
+        d = "" if args.no_colour else _DIM
+        r = "" if args.no_colour else _RESET
+        b = "" if args.no_colour else _BOLD
+        if summary["requests"]:
+            print(f"\n{b}gingernut plan{r} -> {summary['out_dir']}  "
+                  f"({summary['requests']} request(s), {summary['hosts']} host(s))")
+            print(f"{d}fill in profiles.json + object ids, then see NEXT_STEPS.txt{r}")
+            if not summary["gingernut_importable"]:
+                print(f"{d}(gingernut not importable here — plan still written; "
+                      f"install it or clone it beside crumbtrail to run){r}")
+        else:
+            print(f"\n{d}gingernut plan: no authz-interesting hosts "
+                  f"(credentialed surface or object-id params) in this run — nothing written.{r}")
     return 0
 
 

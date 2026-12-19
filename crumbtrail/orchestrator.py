@@ -38,6 +38,7 @@ class RunResult:
                     "host": s.host,
                     "score": s.score,
                     "top_reason": s.top_reason,
+                    "params": s.params,
                     "findings": [asdict(f) for f in s.findings],
                 }
                 for s in self.ranked
