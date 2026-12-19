@@ -1,5 +1,8 @@
 # crumbtrail
 
+> [!WARNING]
+> **Known issue: redirects aren't checked against your scope.** If an in-scope host redirects to another host, crumbtrail follows it, even if that host is out of scope. Until this is fixed, only run it against systems you own, not live bug bounty programmes.
+
 A recon-to-signal triage pipeline for bug bounty hunting. Follows the crumbs to the bounty.
 
 It takes a Bugcrowd (or any) scope, does the boring 90% **passively**, and surfaces
