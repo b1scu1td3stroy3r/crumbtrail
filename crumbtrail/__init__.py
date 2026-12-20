@@ -7,7 +7,7 @@ Author's hunting focus: offensive AppSec (insecure deserialisation, web transpor
 security, header inspection). Built to run light — selective, not loud.
 """
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 __all__ = ["Scope", "enumerate_scope", "triage_host", "score_host", "discover_params"]
 
 from .scope import Scope

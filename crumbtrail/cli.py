@@ -21,7 +21,7 @@ import sys
 
 from .orchestrator import run
 from .scope import Scope
-from .sources import read_subfinder
+from .sources import find_subfinder, read_subfinder, run_subfinder
 from .monitor import (
     default_state_path,
     diff_snapshots,
@@ -144,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--in", dest="in_scope", help="comma-separated in-scope patterns")
     p.add_argument("--out-of-scope", dest="out_of_scope", help="comma-separated out-of-scope patterns")
     p.add_argument("--extra", help="comma-separated known hosts to add to candidates")
-    p.add_argument("--subfinder", metavar="FILE", help="add hosts from saved Subfinder output (plain or -oJ; - for stdin)")
+    p.add_argument("--subfinder", metavar="FILE", nargs="?", const="",
+                   help="add hosts from Subfinder: runs it for you, or reads saved output if you give a FILE (plain or -oJ; - for stdin)")
     p.add_argument("--wayback", action="store_true", help="add hosts and parameter names from the Wayback Machine")
     p.add_argument("--out", help="write full results as JSON to this path")
     p.add_argument("--concurrency", type=int, default=20, help="triage concurrency (default 20, friendly to 8GB)")
@@ -165,7 +166,13 @@ def main(argv: list[str] | None = None) -> int:
     extra = [x.strip() for x in args.extra.split(",")] if args.extra else None
 
     subfinder_hosts = None
-    if args.subfinder:
+    if args.subfinder == "":
+        binary = find_subfinder()
+        if not binary:
+            sys.exit("error: subfinder isn't installed. Get it with:\n"
+                     "  go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest")
+        subfinder_hosts = run_subfinder(scope, binary)
+    elif args.subfinder:
         try:
             subfinder_hosts = read_subfinder(args.subfinder)
         except OSError as exc:

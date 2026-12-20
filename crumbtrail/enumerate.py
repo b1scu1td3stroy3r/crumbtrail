@@ -86,6 +86,8 @@ async def enumerate_scope(
     CT might miss. They are gated by scope just like discovered ones.
     """
     candidates: set[str] = set(extra_hosts or [])
+    # Hosts the scope names outright need no discovering.
+    candidates |= {p for p in scope.in_patterns if "*" not in p}
 
     async with aiohttp.ClientSession() as session:
         results = await asyncio.gather(

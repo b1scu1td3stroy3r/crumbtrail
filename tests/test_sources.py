@@ -1,16 +1,17 @@
 """Tests for the Subfinder and Wayback sources. Nothing here leaves the machine."""
 
 import asyncio
+import subprocess
 import unittest
 from unittest import mock
 
 from aiohttp import web
 
-from crumbtrail import orchestrator
+from crumbtrail import cli, orchestrator
 from crumbtrail.active import COMMON_PARAMS
-from crumbtrail.enumerate import LiveHost
+from crumbtrail.enumerate import LiveHost, enumerate_scope
 from crumbtrail.scope import Scope
-from crumbtrail.sources import fetch_wayback, parse_subfinder, parse_urls, wayback_queries
+from crumbtrail.sources import fetch_wayback, run_subfinder, parse_subfinder, parse_urls, wayback_queries
 
 
 class Subfinder(unittest.TestCase):
@@ -19,6 +20,34 @@ class Subfinder(unittest.TestCase):
                  '{"host":"d.example.com","source":"crtsh"}', "{broken", "not a host", "[INF] done"]
         self.assertEqual(parse_subfinder(lines),
                          {"a.example.com", "b.example.com", "c.example.com", "d.example.com"})
+
+
+    def test_runs_only_on_wildcards_and_survives_a_failure(self):
+        ran = []
+
+        def fake(cmd, **kwargs):
+            ran.append(cmd[-1])
+            if cmd[-1] == "example.org":
+                raise subprocess.TimeoutExpired(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 0, "a.example.com\nb.example.com\n", "")
+
+        scope = Scope.from_lists(["*.example.com", "*.example.org", "api.example.net"])
+        with mock.patch("crumbtrail.sources.subprocess.run", fake):
+            self.assertEqual(run_subfinder(scope, "subfinder"), {"a.example.com", "b.example.com"})
+        self.assertEqual(ran, ["example.com", "example.org"])
+
+    def test_flag_works_without_a_file(self):
+        seen = {}
+
+        async def fake_run(scope, **kwargs):
+            seen.update(kwargs)
+            return orchestrator.RunResult([], [])
+
+        with mock.patch.object(cli, "find_subfinder", lambda: "/bin/subfinder"), \
+             mock.patch.object(cli, "run_subfinder", lambda scope, binary: {"a.example.com"}), \
+             mock.patch.object(cli, "run", fake_run):
+            cli.main(["--in", "*.example.com", "--subfinder", "--no-colour"])
+        self.assertEqual(seen["subfinder_hosts"], {"a.example.com"})
 
 
 class Urls(unittest.TestCase):
@@ -61,17 +90,17 @@ class Wayback(unittest.TestCase):
         self.assertEqual(self.ask(["*.example.com", "*.example.org"], cdx),
                          ({"old.example.com": {"id"}}, {"example.org": "HTTP 503"}))
 
-    def test_busy_archive_is_retried_with_smaller_requests(self):
-        limits = []
+    def test_busy_archive_is_retried_with_lighter_requests(self):
+        asked = []
 
         async def cdx(request):
-            limits.append(int(request.query["limit"]))
-            if len(limits) < 3:
+            asked.append(("collapse" in request.query, int(request.query["limit"])))
+            if len(asked) < 3:
                 return web.Response(status=504)
             return web.Response(text="https://example.com/\n")
 
         self.assertEqual(self.ask(["example.com"], cdx), ({"example.com": set()}, {}))
-        self.assertEqual(limits, [10_000, 2_000, 500])
+        self.assertEqual(asked, [(True, 10_000), (False, 10_000), (False, 1_000)])
 
     def test_a_refusal_is_not_retried(self):
         calls = []
@@ -85,6 +114,19 @@ class Wayback(unittest.TestCase):
 
 
 class Pipeline(unittest.TestCase):
+    def test_hosts_named_in_the_scope_are_always_checked(self):
+        async def resolve(host, sem):
+            return LiveHost(host, ["192.0.2.1"])
+
+        async def nothing(*args, **kwargs):
+            return set()
+
+        scope = Scope.from_lists(["api.example.com", "no.example.com", "*.example.org"], ["no.example.com"])
+        with mock.patch("crumbtrail.enumerate._resolve", resolve), \
+             mock.patch("crumbtrail.enumerate._fetch_crtsh", nothing):
+            live = asyncio.run(enumerate_scope(scope))
+        self.assertEqual([h.host for h in live], ["api.example.com"])
+
     def test_imported_hosts_are_gated_before_dns(self):
         resolved = []
 

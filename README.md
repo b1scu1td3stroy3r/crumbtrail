@@ -60,12 +60,14 @@ Flags: `--extra a,b,c` (inject known hosts CT might miss), `--concurrency N`
 crt.sh only knows about hosts that have had a public certificate. These two fill in the gaps:
 
 ```bash
-subfinder -d example.com -o subs.txt
-python -m crumbtrail --scope example.scope --subfinder subs.txt --wayback
+python -m crumbtrail --scope example.scope --subfinder --wayback
 ```
 
-- `--subfinder FILE` reads results you've already saved. Plain output and `-oJ` both work, and `-` reads from stdin.
+- `--subfinder` runs [Subfinder](https://github.com/projectdiscovery/subfinder) on each wildcard in your scope.
+  Already have results? `--subfinder subs.txt` reads them instead. Plain output and `-oJ` both work,
+  and `-` reads from stdin.
 - `--wayback` asks the Internet Archive which URLs it has for each scope entry. It doesn't contact the target.
+  The archive is often slow, so crumbtrail falls back to a lighter request and tells you if it only got part of the list.
 
 Both lists go through the scope check before anything is resolved. With `--active`, parameter
 names from the archive are tried first, up to 100 per host. The `--out` file records
