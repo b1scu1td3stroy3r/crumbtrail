@@ -138,8 +138,8 @@ async def run(
     if wayback:
         seen_params, failed = await fetch_wayback(scope)
         imported["wayback"] = set(seen_params)
-        if failed:
-            print(f"[wayback] no answer for {', '.join(failed)}; carrying on without it", file=sys.stderr)
+        for domain, reason in failed.items():
+            print(f"[wayback] no answer for {domain} ({reason}); carrying on without it", file=sys.stderr)
     for name, hosts in imported.items():
         if hosts:
             kept = sum(scope.in_scope(h) for h in hosts)

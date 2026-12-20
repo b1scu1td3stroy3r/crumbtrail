@@ -34,27 +34,54 @@ class Wayback(unittest.TestCase):
         self.assertEqual(wayback_queries(scope),
                          [("api.example.com", "host"), ("example.co.uk", "domain"), ("example.org", "domain")])
 
-    def test_one_failed_lookup_does_not_lose_the_others(self):
-        async def cdx(request):
-            if request.query["url"] == "example.org":
-                return web.Response(status=503)
-            return web.Response(text="http://old.example.com/a?id=1\n")
-
+    def ask(self, scope, handler):
+        """Run fetch_wayback against a local stand-in for the archive."""
         async def go():
             app = web.Application()
-            app.router.add_get("/cdx", cdx)
+            app.router.add_get("/cdx", handler)
             runner = web.AppRunner(app)
             await runner.setup()
             site = web.TCPSite(runner, "127.0.0.1", 0)
             await site.start()
             port = site._server.sockets[0].getsockname()[1]
             try:
-                return await fetch_wayback(Scope.from_lists(["*.example.com", "*.example.org"]),
-                                           base=f"http://127.0.0.1:{port}/cdx")
+                return await fetch_wayback(Scope.from_lists(scope), base=f"http://127.0.0.1:{port}/cdx")
             finally:
                 await runner.cleanup()
 
-        self.assertEqual(asyncio.run(go()), ({"old.example.com": {"id"}}, ["example.org"]))
+        with mock.patch("crumbtrail.sources._RETRY_WAIT", 0):
+            return asyncio.run(go())
+
+    def test_one_failed_lookup_does_not_lose_the_others(self):
+        async def cdx(request):
+            if request.query["url"] == "example.org":
+                return web.Response(status=503)
+            return web.Response(text="http://old.example.com/a?id=1\n")
+
+        self.assertEqual(self.ask(["*.example.com", "*.example.org"], cdx),
+                         ({"old.example.com": {"id"}}, {"example.org": "HTTP 503"}))
+
+    def test_busy_archive_is_retried_with_smaller_requests(self):
+        limits = []
+
+        async def cdx(request):
+            limits.append(int(request.query["limit"]))
+            if len(limits) < 3:
+                return web.Response(status=504)
+            return web.Response(text="https://example.com/\n")
+
+        self.assertEqual(self.ask(["example.com"], cdx), ({"example.com": set()}, {}))
+        self.assertEqual(limits, [10_000, 2_000, 500])
+
+    def test_a_refusal_is_not_retried(self):
+        calls = []
+
+        async def cdx(request):
+            calls.append(1)
+            return web.Response(status=403)
+
+        self.assertEqual(self.ask(["example.com"], cdx), ({}, {"example.com": "HTTP 403"}))
+        self.assertEqual(len(calls), 1)
 
 
 class Pipeline(unittest.TestCase):
@@ -69,7 +96,7 @@ class Pipeline(unittest.TestCase):
             return set()
 
         async def archive(scope):
-            return {"old.example.com": {"id"}, "blocked.example.com": {"x"}}, []
+            return {"old.example.com": {"id"}, "blocked.example.com": {"x"}}, {}
 
         async def no_triage(hosts, concurrency):
             return []

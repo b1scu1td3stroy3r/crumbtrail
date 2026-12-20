@@ -21,8 +21,9 @@ from .scope import Scope
 
 CDX_URL = "https://web.archive.org/cdx/search/cdx"
 _UA = "crumbtrail/0.7 (+passive-recon)"
-_LIMIT = 10_000  # archived URLs per scope entry
-_TIMEOUT = aiohttp.ClientTimeout(total=90)
+_LIMITS = (10_000, 2_000, 500)  # archived URLs to ask for, per attempt
+_RETRY_WAIT = 5  # seconds, longer each time
+_TIMEOUT = aiohttp.ClientTimeout(total=60)
 
 _HOST_RX = re.compile(r"^(?=.{1,253}$)[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?)+$")
 _PARAM_RX = re.compile(r"^[A-Za-z_][\w.\-\[\]]{0,39}$")
@@ -88,23 +89,42 @@ def wayback_queries(scope: Scope) -> list[tuple[str, str]]:
     return sorted(queries)
 
 
-async def fetch_wayback(scope: Scope, *, base: str = CDX_URL) -> tuple[dict[str, set[str]], list[str]]:
-    """Return ({host: parameter names}, [domains whose lookup failed])."""
+async def _ask_archive(session: aiohttp.ClientSession, base: str, domain: str, match: str) -> tuple[str | None, str]:
+    """Return (text, "") on success, or (None, reason).
+
+    The archive is often slow or busy, so each retry waits a little and asks for
+    fewer URLs.
+    """
+    reason = ""
+    for attempt, limit in enumerate(_LIMITS):
+        if attempt:
+            await asyncio.sleep(_RETRY_WAIT * attempt)
+        params = {"url": domain, "matchType": match, "fl": "original",
+                  "collapse": "urlkey", "limit": str(limit)}
+        try:
+            async with session.get(base, params=params) as resp:
+                if resp.status == 200:
+                    return await resp.text(errors="replace"), ""
+                reason = f"HTTP {resp.status}"
+                if resp.status != 429 and resp.status < 500:
+                    break  # refused, so asking again won't help
+        except asyncio.TimeoutError:
+            reason = "timed out"
+        except aiohttp.ClientError as exc:
+            reason = f"{type(exc).__name__}: {exc}"
+    return None, reason
+
+
+async def fetch_wayback(scope: Scope, *, base: str = CDX_URL) -> tuple[dict[str, set[str]], dict[str, str]]:
+    """Return ({host: parameter names}, {domain whose lookup failed: reason})."""
     hosts: dict[str, set[str]] = {}
-    failed: list[str] = []
+    failed: dict[str, str] = {}
     async with aiohttp.ClientSession(headers={"User-Agent": _UA}, timeout=_TIMEOUT) as session:
         # One at a time: the Internet Archive is a free service.
         for domain, match in wayback_queries(scope):
-            params = {"url": domain, "matchType": match, "fl": "original",
-                      "collapse": "urlkey", "limit": str(_LIMIT)}
-            try:
-                async with session.get(base, params=params) as resp:
-                    if resp.status != 200:
-                        failed.append(domain)
-                        continue
-                    text = await resp.text(errors="replace")
-            except (aiohttp.ClientError, asyncio.TimeoutError):
-                failed.append(domain)
+            text, reason = await _ask_archive(session, base, domain, match)
+            if text is None:
+                failed[domain] = reason
                 continue
             for host, names in parse_urls(text.splitlines()).items():
                 hosts.setdefault(host, set()).update(names)
