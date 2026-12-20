@@ -12,7 +12,7 @@ and selective, not loud: comfortable on an 8GB box, friendly to a program's
 rate-of-testing expectations.
 
 ```
-scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--crumble] blob triage  ->  [--gingernut-plan] authz test plan  ->  [--watch] diff vs last run
+scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--crumble] blob triage  ->  [--gingernut] authz test plan  ->  [--watch] diff vs last run
 ```
 
 ## Why this and not another scanner
@@ -95,16 +95,16 @@ crumble is an optional import: if it sits beside crumbtrail in the same parent
 dir (the usual `~/Projects/crumbtrail` + `~/Projects/crumble` layout) it's picked
 up automatically; otherwise `--crumble` warns and the rest of the run proceeds.
 
-### Authorisation handoff (`--gingernut-plan`)
+### Authorisation handoff to gingernut (`--gingernut`)
 
 ```bash
-python -m crumbtrail --scope example.scope --active --gingernut-plan authz/
+python -m crumbtrail --scope example.scope --active --gingernut authz/
 ```
 
 Broken object-level authorisation (BOLA/IDOR) is the bug no passive scan can
 confirm — it takes *two users*. crumbtrail already knows which hosts have a
 credentialed surface (a serialised session blob, CORS-with-credentials) and
-which parameters carry object references, so `--gingernut-plan DIR` turns that
+which parameters carry object references, so `--gingernut DIR` turns that
 into a ready-to-run plan for [gingernut](https://github.com/b1scu1td3stroy3r/gingernut):
 
 - `requests.json` — the authz-interesting endpoints as gingernut `--requests`
@@ -185,7 +185,7 @@ unguessable ntfy topic — anyone who knows it can read your deltas.)
 - **monitor.py** — `--watch` snapshot + diff: new / gone / changed since last run.
 - **notify.py** — `--notify-ntfy` / `--notify-webhook` sinks, fired only on deltas.
 - **bridge.py** — `--crumble` handoff: captured blobs → crumble verdict → score.
-- **gingernut_plan.py** — `--gingernut-plan` handoff: ranked hosts → a
+- **gingernut_plan.py** — `--gingernut` handoff: ranked hosts → a
   gingernut authorisation-test plan (requests + profiles template).
 
 ## Deserialisation signatures caught
@@ -211,7 +211,7 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 - ~~per-host notes cache so re-runs show what's *new* since last time~~ ✅ v0.3 (`--watch`)
 - ~~notify sinks for `--watch`: push deltas only~~ ✅ v0.4 (ntfy + webhook)
 - ~~hand deserialisation blobs to crumble for triage~~ ✅ v0.5 (`--crumble`)
-- ~~hand authz-interesting hosts to gingernut for BOLA/IDOR testing~~ ✅ v0.6 (`--gingernut-plan`)
+- ~~hand authz-interesting hosts to gingernut for BOLA/IDOR testing~~ ✅ v0.6 (`--gingernut`)
 - pluggable enumeration sources (Wayback, Subfinder import)
 
 ---

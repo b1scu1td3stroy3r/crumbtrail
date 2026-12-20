@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--active-top", type=int, default=5, help="how many top hosts to probe when --active (default 5)")
     p.add_argument("--wordlist", help="parameter wordlist file (one name per line) for --active")
     p.add_argument("--crumble", action="store_true", help="hand captured serialised blobs to crumble and fold its verdict into the score")
-    p.add_argument("--gingernut-plan", dest="gingernut_plan", metavar="DIR",
+    p.add_argument("--gingernut", "--gingernut-plan", dest="gingernut_plan", metavar="DIR",
                    help="write a gingernut authorisation-test plan (requests.json + profiles.json) for the authz-interesting hosts to DIR")
     p.add_argument("--watch", action="store_true", help="diff this run against the last and report only what changed")
     p.add_argument("--state", help="state file for --watch (default: ~/.crumbtrail/<scope-hash>.json)")
