@@ -1,8 +1,5 @@
 # crumbtrail
 
-> [!WARNING]
-> **Known issue: redirects aren't checked against your scope.** If an in-scope host redirects to another host, crumbtrail follows it, even if that host is out of scope. Until this is fixed, only run it against systems you own, not live bug bounty programmes.
-
 A recon-to-signal triage pipeline for bug bounty hunting. Follows the crumbs to the bounty.
 
 It takes a Bugcrowd (or any) scope, does the boring 90% **passively**, and surfaces
@@ -185,6 +182,9 @@ unguessable ntfy topic — anyone who knows it can read your deltas.)
   converts wildcards to anchored regex where `*` matches exactly one DNS label,
   and gates every host. **Out-of-scope always wins.** This is what keeps you from
   firing at a host that voids the bounty.
+- **http.py**: the only way requests reach a target. It follows redirects one hop at a
+  time and checks each host against the scope before connecting. A redirect that leaves
+  the scope is reported and not followed.
 - **enumerate.py** — pulls subdomains from certificate transparency (crt.sh),
   gates them *before* resolving (so an out-of-scope host is never even DNS'd),
   then resolves concurrently.
@@ -231,6 +231,7 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 - ~~hand deserialisation blobs to crumble for triage~~ ✅ v0.5 (`--crumble`)
 - ~~hand authz-interesting hosts to gingernut for BOLA/IDOR testing~~ ✅ v0.6 (`--gingernut`)
 - ~~more host sources: Subfinder import and Wayback~~ ✅ v0.7 (`--subfinder`, `--wayback`)
+- ~~check every redirect against the scope~~ ✅ v0.8
 
 ---
 Part of the Biscuit family. Read-only reconnaissance only — stay in scope.

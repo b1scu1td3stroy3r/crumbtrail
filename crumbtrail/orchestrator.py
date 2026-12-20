@@ -52,7 +52,7 @@ class RunResult:
         }
 
 
-async def _triage_all(hosts: list[LiveHost], concurrency: int) -> list[ScoredHost]:
+async def _triage_all(hosts: list[LiveHost], scope: Scope, concurrency: int) -> list[ScoredHost]:
     sem = asyncio.Semaphore(concurrency)
     connector = aiohttp.TCPConnector(limit=concurrency, ssl=False)
     scored: list[ScoredHost] = []
@@ -60,7 +60,10 @@ async def _triage_all(hosts: list[LiveHost], concurrency: int) -> list[ScoredHos
     async with aiohttp.ClientSession(connector=connector) as session:
         async def _one(h: LiveHost) -> None:
             async with sem:
-                t = await triage_host(session, h.host)
+                t = await triage_host(session, h.host, scope)
+            if t.redirect_blocked:
+                print(f"[scope] {h.host} redirects to {t.redirect_blocked}, which is out of scope; not followed",
+                      file=sys.stderr)
             scored.append(score_host(t))
 
         await asyncio.gather(*(_one(h) for h in hosts))
@@ -73,7 +76,7 @@ def _names_for(host: str, wordlist: list[str] | None, archived: dict[str, list[s
 
 
 async def _active_pass(
-    ranked: list[ScoredHost], top: int, wordlist: list[str] | None, concurrency: int,
+    ranked: list[ScoredHost], scope: Scope, top: int, wordlist: list[str] | None, concurrency: int,
     archived: dict[str, list[str]],
 ) -> list[ScoredHost]:
     """Run parameter discovery on the top N ranked hosts, then re-sort.
@@ -86,7 +89,7 @@ async def _active_pass(
     connector = aiohttp.TCPConnector(limit=concurrency, ssl=False)
     async with aiohttp.ClientSession(connector=connector) as session:
         pfs = await asyncio.gather(
-            *(discover_params(session, s.host, _names_for(s.host, wordlist, archived), concurrency=min(concurrency, 10))
+            *(discover_params(session, s.host, scope, _names_for(s.host, wordlist, archived), concurrency=min(concurrency, 10))
               for s in targets)
         )
     for s, pf in zip(targets, pfs):
@@ -150,10 +153,10 @@ async def run(
         scope, resolve_concurrency=resolve_concurrency, extra_hosts=extra_hosts
     )
     archived = {h.host: sorted(seen_params[h.host]) for h in live if seen_params.get(h.host)}
-    scored = await _triage_all(live, concurrency)
+    scored = await _triage_all(live, scope, concurrency)
     ranked = rank(scored)
     if active:
-        ranked = await _active_pass(ranked, active_top, wordlist, concurrency, archived)
+        ranked = await _active_pass(ranked, scope, active_top, wordlist, concurrency, archived)
     if use_crumble:
         ranked = _crumble_pass(ranked)
     return RunResult(

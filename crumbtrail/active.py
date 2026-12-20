@@ -23,6 +23,9 @@ from dataclasses import dataclass, field
 
 import aiohttp
 
+from .http import OutOfScope, scoped_get
+from .scope import Scope
+
 _UA = "crumbtrail/0.2 (+active-triage)"
 _BODY_CAP = 128 * 1024
 
@@ -53,21 +56,20 @@ class ParamFindings:
     error: str | None = None
 
 
-async def _get(session: aiohttp.ClientSession, host: str, params: dict[str, str]) -> str:
+async def _get(session: aiohttp.ClientSession, host: str, scope: Scope, params: dict[str, str]) -> str:
     url = f"https://{host}/"
-    async with session.get(
-        url,
+    async with scoped_get(
+        session, url, scope,
         params=params,
         headers={"User-Agent": _UA},
-        allow_redirects=True,
         timeout=aiohttp.ClientTimeout(total=15),
-    ) as resp:
+    ) as (resp, _):
         body = await resp.content.read(_BODY_CAP)
         return body.decode("latin-1", errors="replace")
 
 
 async def _test_batch(
-    session: aiohttp.ClientSession, host: str, chunk: list[str], sem: asyncio.Semaphore
+    session: aiohttp.ClientSession, host: str, scope: Scope, chunk: list[str], sem: asyncio.Semaphore
 ) -> tuple[list[str], bool]:
     """Return (names in chunk whose canary reflected, indiscriminate_echo?)."""
     token = secrets.token_hex(4)
@@ -84,8 +86,8 @@ async def _test_batch(
 
     async with sem:
         try:
-            text = await _get(session, host, params)
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+            text = await _get(session, host, scope, params)
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, OutOfScope):
             return [], False
 
     if control_canary in text:
@@ -97,6 +99,7 @@ async def _test_batch(
 async def discover_params(
     session: aiohttp.ClientSession,
     host: str,
+    scope: Scope,
     names: list[str] | None = None,
     *,
     concurrency: int = 10,
@@ -110,7 +113,7 @@ async def discover_params(
 
     sem = asyncio.Semaphore(concurrency)
     batches = [names[i : i + batch] for i in range(0, len(names), batch)]
-    results = await asyncio.gather(*(_test_batch(session, host, b, sem) for b in batches))
+    results = await asyncio.gather(*(_test_batch(session, host, scope, b, sem) for b in batches))
 
     for reflected, indiscriminate in results:
         if indiscriminate:

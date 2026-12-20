@@ -22,6 +22,9 @@ from datetime import datetime, timezone
 
 import aiohttp
 
+from .http import OutOfScope, scoped_get
+from .scope import Scope
+
 _UA = "crumbtrail/0.1 (+passive-recon)"
 _BODY_CAP = 64 * 1024  # 64 KB is plenty to catch serialised blobs; keeps RAM down
 _PROBE_ORIGIN = "https://crumbtrail.evil.example"
@@ -64,6 +67,7 @@ class HostTriage:
     deser_locations: list[str] = field(default_factory=list)
     deser_blobs: list[str] = field(default_factory=list)  # captured blob text, for --crumble handoff
     tls: TLSInfo = field(default_factory=TLSInfo)
+    redirect_blocked: str | None = None  # out-of-scope host a redirect pointed to; never contacted
     error: str | None = None
 
 
@@ -71,16 +75,15 @@ class HostTriage:
 # HTTP layer
 # ---------------------------------------------------------------------------
 
-async def _http_pass(session: aiohttp.ClientSession, host: str) -> HostTriage:
+async def _http_pass(session: aiohttp.ClientSession, host: str, scope: Scope) -> HostTriage:
     t = HostTriage(host=host)
     url = f"https://{host}/"
     try:
-        async with session.get(
-            url,
+        async with scoped_get(
+            session, url, scope,
             headers={"User-Agent": _UA, "Origin": _PROBE_ORIGIN},
-            allow_redirects=True,
             timeout=aiohttp.ClientTimeout(total=20),
-        ) as resp:
+        ) as (resp, t.redirect_blocked):
             t.reachable = True
             t.status = resp.status
             t.headers = {k.lower(): v for k, v in resp.headers.items()}
@@ -97,7 +100,7 @@ async def _http_pass(session: aiohttp.ClientSession, host: str) -> HostTriage:
             body = await resp.content.read(_BODY_CAP)
             text = body.decode("latin-1", errors="replace")
             _scan_deser(t, text, resp)
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, OutOfScope) as exc:
         t.error = f"{type(exc).__name__}: {exc}"
     return t
 
@@ -246,9 +249,9 @@ async def _tls_pass(host: str) -> TLSInfo:
 # Public entry
 # ---------------------------------------------------------------------------
 
-async def triage_host(session: aiohttp.ClientSession, host: str) -> HostTriage:
+async def triage_host(session: aiohttp.ClientSession, host: str, scope: Scope) -> HostTriage:
     """Run the HTTP and TLS passes concurrently for one host."""
-    http_task = asyncio.create_task(_http_pass(session, host))
+    http_task = asyncio.create_task(_http_pass(session, host, scope))
     tls_task = asyncio.create_task(_tls_pass(host))
     t = await http_task
     t.tls = await tls_task

@@ -98,7 +98,7 @@ class Pipeline(unittest.TestCase):
         async def archive(scope):
             return {"old.example.com": {"id"}, "blocked.example.com": {"x"}}, {}
 
-        async def no_triage(hosts, concurrency):
+        async def no_triage(hosts, _scope, concurrency):
             return []
 
         scope = Scope.from_lists(["*.example.com"], ["blocked.example.com"])
