@@ -23,3 +23,8 @@ scopes/
 scopes/
 *.scope
 *.log
+
+# subfinder results name real targets (never commit)
+subs*.txt
+subfinder*.txt
+subfinder*.jsonl

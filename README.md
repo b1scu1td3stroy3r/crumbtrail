@@ -12,7 +12,7 @@ and selective, not loud: comfortable on an 8GB box, friendly to a program's
 rate-of-testing expectations.
 
 ```
-scope  ->  passive enumerate (crt.sh + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--crumble] blob triage  ->  [--gingernut] authz test plan  ->  [--watch] diff vs last run
+scope  ->  passive enumerate (crt.sh, [--subfinder], [--wayback] + resolve)  ->  concurrent triage  ->  score + rank  ->  [--active] param discovery  ->  [--crumble] blob triage  ->  [--gingernut] authz test plan  ->  [--watch] diff vs last run
 ```
 
 ## Why this and not another scanner
@@ -57,6 +57,22 @@ python -m crumbtrail --in "*.example.com,example.com" --out-of-scope "blog.examp
 
 Flags: `--extra a,b,c` (inject known hosts CT might miss), `--concurrency N`
 (default 20), `--no-colour`, `--out results.json`.
+
+### More hosts (`--subfinder`, `--wayback`)
+
+crt.sh only knows about hosts that have had a public certificate. These two fill in the gaps:
+
+```bash
+subfinder -d example.com -o subs.txt
+python -m crumbtrail --scope example.scope --subfinder subs.txt --wayback
+```
+
+- `--subfinder FILE` reads results you've already saved. Plain output and `-oJ` both work, and `-` reads from stdin.
+- `--wayback` asks the Internet Archive which URLs it has for each scope entry. It doesn't contact the target.
+
+Both lists go through the scope check before anything is resolved. With `--active`, parameter
+names from the archive are tried first, up to 100 per host. The `--out` file records
+where each imported host came from.
 
 ### Active parameter discovery (`--active`)
 
@@ -172,6 +188,8 @@ unguessable ntfy topic — anyone who knows it can read your deltas.)
 - **enumerate.py** — pulls subdomains from certificate transparency (crt.sh),
   gates them *before* resolving (so an out-of-scope host is never even DNS'd),
   then resolves concurrently.
+- **sources.py**: reads Subfinder results and asks the Wayback Machine for old
+  hosts and parameter names.
 - **triage.py** — the edge. One HTTPS pass per host grabs security + tech-leak
   headers, runs a CORS reflection probe (throwaway `Origin`, checks for
   `credentials:true`), and reads a capped body for serialised-object markers.
@@ -212,7 +230,7 @@ All weights live in `scoring.py` → `W`. Add a bug class by adding a signature 
 - ~~notify sinks for `--watch`: push deltas only~~ ✅ v0.4 (ntfy + webhook)
 - ~~hand deserialisation blobs to crumble for triage~~ ✅ v0.5 (`--crumble`)
 - ~~hand authz-interesting hosts to gingernut for BOLA/IDOR testing~~ ✅ v0.6 (`--gingernut`)
-- pluggable enumeration sources (Wayback, Subfinder import)
+- ~~more host sources: Subfinder import and Wayback~~ ✅ v0.7 (`--subfinder`, `--wayback`)
 
 ---
 Part of the Biscuit family. Read-only reconnaissance only — stay in scope.
